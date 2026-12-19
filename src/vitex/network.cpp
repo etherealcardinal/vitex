@@ -2280,36 +2280,43 @@ namespace vitex
 		}
 		bool multiplexer::when_readable(socket* value, poll_event_callback&& when_ready) noexcept
 		{
-			VI_ASSERT(value != nullptr && value->fd != INVALID_SOCKET, "socket should be set and valid");
+			VI_ASSERT(value != nullptr, "socket should be set and valid");
 			VI_ASSERT(when_ready != nullptr, "readable callback should be set");
 			core::umutex<std::mutex> unique(value->events.mutex);
 			bool was_listening_read = !!value->events.read_callback;
 			bool still_listening_write = !!value->events.write_callback;
+			bool still_valid_fd = value->fd != INVALID_SOCKET;
 			value->events.read_callback.swap(when_ready);
-			bool listening = (was_listening_read || still_listening_write ? handle.update(value, true, true) : handle.add(value, true, false));
-			if (!was_listening_read && !still_listening_write)
+			bool listening = still_valid_fd && (was_listening_read || still_listening_write ? handle.update(value, true, true) : handle.add(value, true, false));
+			if (still_valid_fd && !was_listening_read && !still_listening_write)
 				add_timeout(value, core::schedule::get_clock());
 
 			unique.negate();
 			if (when_ready)
 				core::cospawn([when_ready = std::move(when_ready)]() mutable { when_ready(socket_poll::cancel); });
+			if (!still_valid_fd)
+				cancel_events(value);
 
 			return listening;
 		}
 		bool multiplexer::when_writeable(socket* value, poll_event_callback&& when_ready) noexcept
 		{
-			VI_ASSERT(value != nullptr && value->fd != INVALID_SOCKET, "socket should be set and valid");
+			VI_ASSERT(value != nullptr, "socket should be set and valid");
+			VI_ASSERT(when_ready != nullptr, "writeable callback should be set");
 			core::umutex<std::mutex> unique(value->events.mutex);
 			bool still_listening_read = !!value->events.read_callback;
 			bool was_listening_write = !!value->events.write_callback;
+			bool still_valid_fd = value->fd != INVALID_SOCKET;
 			value->events.write_callback.swap(when_ready);
-			bool listening = (still_listening_read || was_listening_write ? handle.update(value, true, true) : handle.add(value, false, true));
-			if (!was_listening_write && !still_listening_read)
+			bool listening = still_valid_fd && (still_listening_read || was_listening_write ? handle.update(value, true, true) : handle.add(value, false, true));
+			if (still_valid_fd && !was_listening_write && !still_listening_read)
 				add_timeout(value, core::schedule::get_clock());
 
 			unique.negate();
 			if (when_ready)
 				core::cospawn([when_ready = std::move(when_ready)]() mutable { when_ready(socket_poll::cancel); });
+			if (!still_valid_fd)
+				cancel_events(value);
 
 			return listening;
 		}
